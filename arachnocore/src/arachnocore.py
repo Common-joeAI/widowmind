@@ -507,12 +507,10 @@ class HeartbeatBody(BaseModel):
 
 @app.post("/heartbeat")
 def heartbeat(body: HeartbeatBody,
-              module:   Optional[str] = None,
-              hostname: Optional[str] = None,
               x_api_key: str = Header(None)):
     require_auth(x_api_key)
-    _module   = body.module   or module   or "unknown"
-    _hostname = body.hostname or hostname or "unknown"
+    _module   = body.module   or "unknown"
+    _hostname = body.hostname or "unknown"
     db = get_db()
     with _db_lock:
         db.execute("""
@@ -522,6 +520,21 @@ def heartbeat(body: HeartbeatBody,
         """, (_hostname, "unknown", json.dumps([_module]), time.time(), "{}"))
         db.commit()
     return {"ok": True, "module": _module, "hostname": _hostname, "ts": time.time()}
+
+@app.post("/heartbeat/ping")
+def heartbeat_query(module: str = "unknown", hostname: str = "unknown",
+                    x_api_key: str = Header(None)):
+    """Query-param variant for simple curl callers."""
+    require_auth(x_api_key)
+    db = get_db()
+    with _db_lock:
+        db.execute("""
+            INSERT INTO hosts (hostname, os, modules, trust_score, last_seen, meta)
+            VALUES (?,?,?,100,?,?)
+            ON CONFLICT(hostname) DO UPDATE SET last_seen=excluded.last_seen
+        """, (hostname, "unknown", json.dumps([module]), time.time(), "{}"))
+        db.commit()
+    return {"ok": True, "module": module, "hostname": hostname, "ts": time.time()}
 
 # ── Dashboard (human-readable JSON summary) ───────────────────────
 @app.get("/dashboard")
